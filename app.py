@@ -48,6 +48,24 @@ def predict_skin_condition(model_type, img_path):
     class_index = np.argmax(prediction)
     return categories[class_index]
 
+# Return probabilities for all categories
+def predict_skin_probabilities(model_type, img_path):
+    if model_type == 'cnn':
+        model = cnn_model
+    elif model_type == 'densenet':
+        model = densenet_model
+    elif model_type == 'efficientnet':
+        model = efficientnet_model
+    else:
+        raise ValueError("Invalid model type. Choose 'cnn', 'densenet', or 'efficientnet'.")
+
+    img = cv2.imread(img_path)
+    img = cv2.resize(img, (128, 128))
+    img = np.expand_dims(img, axis=0) / 255.0
+
+    prediction = model.predict(img)
+    probs = prediction[0].tolist()
+    return dict(zip(categories, probs))
 # Treatment suggestions
 def suggest_treatment(condition):
     treatments = {
@@ -131,6 +149,39 @@ def upload():
             return redirect(request.url)
 
     return render_template("upload.html")
+
+# API: return JSON with probabilities for all categories
+@app.route('/api/predict', methods=['POST'])
+def api_predict():
+    if 'file' not in request.files:
+        return {"error": "No file part in the request."}, 400
+
+    file = request.files['file']
+    if file.filename == "":
+        return {"error": "No file selected."}, 400
+
+    if not (file and allowed_file(file.filename)):
+        return {"error": "Invalid file type. Please upload an image file."}, 400
+
+    filename = secure_filename(file.filename)
+    file_path = os.path.join(app.config["UPLOAD_FOLDER"], filename)
+    file.save(file_path)
+
+    try:
+        model_type = request.form.get("model", "densenet")
+        probs = predict_skin_probabilities(model_type, file_path)
+        sorted_probs = sorted(
+            [{"label": k, "probability": float(v)} for k, v in probs.items()],
+            key=lambda x: x["probability"],
+            reverse=True
+        )
+        return {
+            "model": model_type,
+            "predictions": sorted_probs,
+            "top_label": sorted_probs[0]["label"] if sorted_probs else None
+        }
+    except Exception as e:
+        return {"error": f"Error processing image: {str(e)}"}, 500
 
 if __name__ == '__main__':
     # Turn on debugging for development
