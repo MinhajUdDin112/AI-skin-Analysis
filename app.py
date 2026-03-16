@@ -102,6 +102,24 @@ def suggest_treatment(condition):
     }
     return treatments.get(condition, ["Consult a dermatologist for personalized advice."])
 
+# Determine inflammation level based on condition
+def get_inflammation_level(condition, confidence):
+    if condition == 'normal skin':
+        return 'low'
+    elif condition in ['acne', 'puffy eyes']:
+        if confidence > 0.7:
+            return 'high'
+        elif confidence > 0.5:
+            return 'normal'
+        else:
+            return 'low'
+    elif condition == 'dark spots':
+        return 'normal'
+    elif condition == 'wrinkles':
+        return 'low'
+    else:
+        return 'normal'
+
 # Landing page (index.html)
 @app.route('/')
 def index():
@@ -175,12 +193,24 @@ def api_predict():
             key=lambda x: x["probability"],
             reverse=True
         )
+
+         # delete file after prediction
+        if os.path.exists(file_path):
+            os.remove(file_path)
+
+        top_prediction = sorted_probs[0] if sorted_probs else None
+        inflammation = get_inflammation_level(top_prediction["label"], top_prediction["probability"]) if top_prediction else None
         return {
             "model": model_type,
             "predictions": sorted_probs,
-            "top_label": sorted_probs[0]["label"] if sorted_probs else None
+            "top_label": top_prediction["label"] if top_prediction else None,
+            "confidence": round(top_prediction["probability"] * 100, 2) if top_prediction else None,
+            "inflammation": inflammation
         }
     except Exception as e:
+        if os.path.exists(file_path):
+            os.remove(file_path)
+        
         return {"error": f"Error processing image: {str(e)}"}, 500
 
 if __name__ == "__main__":
